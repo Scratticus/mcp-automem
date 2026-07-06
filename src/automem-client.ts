@@ -224,14 +224,36 @@ export class AutoMemClient {
       }
 
       const baseMessage =
-        (data as any)?.message || (data as any)?.detail || `HTTP ${response.status}`;
+        (data as any)?.message ||
+        (data as any)?.detail ||
+        (data as any)?.error ||
+        `HTTP ${response.status}`;
+
+      // Structured validation errors (e.g. strict-mode rejections) carry a
+      // findings list and the instance's authoring standard. Pass them through
+      // so the calling model can rework the write instead of guessing at a
+      // bare status code.
+      let details = '';
+      const findings = (data as any)?.findings;
+      if (Array.isArray(findings) && findings.length > 0) {
+        details =
+          '\n' +
+          findings
+            .map((f: any) => `- [${f?.check ?? 'finding'}] ${f?.message ?? JSON.stringify(f)}`)
+            .join('\n');
+      }
+      const standard = (data as any)?.authoring_standard;
+      if (typeof standard === 'string' && standard.length > 0) {
+        const cap = 8000;
+        details += `\n\n${standard.length > cap ? `${standard.slice(0, cap)}\n…(truncated)` : standard}`;
+      }
 
       const hint =
         response.status === 401 || response.status === 403
           ? ' (check AUTOMEM_API_KEY or AUTOMEM_API_TOKEN is set for the MCP server process)'
           : '';
 
-      const error = new Error(`${baseMessage}${hint}`) as Error & { status?: number };
+      const error = new Error(`${baseMessage}${hint}${details}`) as Error & { status?: number };
       error.status = response.status;
       console.error(`AutoMem API error (${method} ${url}):`, error);
       throw error;
